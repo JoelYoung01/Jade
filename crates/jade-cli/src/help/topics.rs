@@ -10,6 +10,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "tasks update due" => Some(TASKS_UPDATE_DUE),
         "tasks update title" => Some(TASKS_UPDATE_TITLE),
         "tasks update description" => Some(TASKS_UPDATE_DESCRIPTION),
+        "tasks update tags" => Some(TASKS_UPDATE_TAGS),
         "tasks delete" => Some(TASKS_DELETE),
         "tasks history" => Some(TASKS_HISTORY),
         "wiki" => Some(WIKI),
@@ -64,6 +65,7 @@ HELP TOPICS
   jade tasks update due help
   jade tasks update title help
   jade tasks update description help
+  jade tasks update tags help
   jade tasks delete help
   jade tasks history help
   jade wiki help
@@ -207,20 +209,22 @@ const TASKS_UPDATE: &str = "\
 jade tasks update — partial update
 
 PURPOSE
-  Change one or more fields on an existing task in a single command.
+  Change one or more fields on one or more existing tasks in a single command.
   At least one field flag is required.
 
 USAGE
-  jade tasks update --id <uuid> [--title …] [--description …] [--status …] [--due …] [--repeat …]
+  jade tasks update --id <uuid>[,<uuid>…] [field options]
 
 OPTIONS
-  --id <uuid>                Required task id
+  --id <uuid>                Required task id; repeat or comma-separate for batch
   --title <text>             Replace title
   -d, --description <text>   Replace description (empty string clears it)
   --status <value>           inactive | active | complete
   --due <value>              tomorrow | next-monday | absolute datetime
+  -t, --tag <name>           Replace tags with the given tag(s); repeatable
+  --clear-tags               Remove all tags (cannot be combined with --tag)
   --repeat <cron|none>       5-field cron, or none to clear
-  --json                     Print updated task as JSON
+  --json                     Print updated task as JSON (array when batching)
   --db <path>                Override database path
 
 FIELD HELP
@@ -228,13 +232,17 @@ FIELD HELP
   jade tasks update due help
   jade tasks update title help
   jade tasks update description help
+  jade tasks update tags help
 
 EXAMPLES
   jade tasks update --id <uuid> --status active
   jade tasks update --id <uuid> --due next-monday --title \"Buy oat milk\"
   jade tasks update --id <uuid> --description \"\"
+  jade tasks update --id <uuid> --tag errands --tag urgent
+  jade tasks update --id <uuid> --clear-tags
   jade tasks update --id <uuid> --repeat \"0 9 * * *\"
   jade tasks update --id <uuid> --repeat none
+  jade tasks update --id <uuid1> --id <uuid2> --status active
 
 COMMON ERRORS
   no fields to update        No field flags provided
@@ -335,6 +343,33 @@ EXAMPLES
 
 COMMON ERRORS
   task not found: …          Unknown or deleted id
+";
+
+const TASKS_UPDATE_TAGS: &str = "\
+jade tasks update --tag / --clear-tags — edit tags
+
+PURPOSE
+  Replace a task's tags with the given names, creating tags as needed.
+  Pass --clear-tags to remove all tags without adding new ones.
+
+USAGE
+  jade tasks update --id <uuid> --tag <name> [--tag <name> …]
+  jade tasks update --id <uuid> --clear-tags
+
+NOTES
+  --tag replaces the full tag set (it does not append to existing tags).
+  --clear-tags cannot be combined with --tag.
+  Both flags may be combined with other update fields and batch --id values.
+
+EXAMPLES
+  jade tasks update --id <uuid> --tag errands
+  jade tasks update --id <uuid> -t errands -t urgent
+  jade tasks update --id <uuid> --clear-tags
+  jade tasks update --id <uuid1> --id <uuid2> --tag shared
+
+COMMON ERRORS
+  cannot be used with '--tag'   --clear-tags and --tag both provided
+  task not found: …             Unknown or deleted id
 ";
 
 const TASKS_DELETE: &str = "\

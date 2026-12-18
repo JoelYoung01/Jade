@@ -22,11 +22,14 @@ jade tasks list --json
 jade tasks add "<title>" [--due tomorrow|next-monday|RFC3339|…] [-t tag] [--repeat "0 9 * * 1-5"] [--json]
 jade tasks update --id <uuid> --status inactive|active|complete [--json]
 jade tasks update --id <uuid> --title "…" | --due … | -d "…" [--json]
+jade tasks update --id <uuid> [--tag name … | --clear-tags] [--json]
+jade tasks update --id <uuid1>[,<uuid2>…] --status active [--json]
 jade tasks delete --id <uuid> [--json]
 jade tasks history [--id <uuid>] [--limit 50] [--json]
 ```
 
 New tasks start as `inactive`. Delete soft-deletes (tombstone).
+`--tag` replaces all tags on a task; `--clear-tags` removes them. Batch updates accept repeated or comma-separated `--id` values and print a JSON array for multiple tasks.
 
 ## Peer sync
 

@@ -238,6 +238,175 @@ fn update_requires_field() {
 }
 
 #[test]
+fn update_tags_replaces_and_clears() {
+    let (_dir, db) = temp_db();
+
+    let add = jade()
+        .args([
+            "--db", &db, "--json", "tasks", "add", "Tag me", "--tag", "old",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let add_json: serde_json::Value = serde_json::from_slice(&add).expect("add json");
+    let id = add_json["id"].as_str().expect("id");
+
+    let updated = jade()
+        .args([
+            "--db", &db, "--json", "tasks", "update", "--id", id, "--tag", "errands", "--tag",
+            "urgent",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let updated_json: serde_json::Value = serde_json::from_slice(&updated).expect("update json");
+    let tags: Vec<_> = updated_json["tags"]
+        .as_array()
+        .expect("tags array")
+        .iter()
+        .map(|tag| tag["name"].as_str().expect("tag name"))
+        .collect();
+    assert_eq!(tags, vec!["errands", "urgent"]);
+
+    let cleared = jade()
+        .args([
+            "--db",
+            &db,
+            "--json",
+            "tasks",
+            "update",
+            "--id",
+            id,
+            "--clear-tags",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let cleared_json: serde_json::Value = serde_json::from_slice(&cleared).expect("clear json");
+    assert_eq!(cleared_json["tags"], serde_json::json!([]));
+
+    jade()
+        .args([
+            "--db",
+            &db,
+            "tasks",
+            "update",
+            "--id",
+            id,
+            "--tag",
+            "x",
+            "--clear-tags",
+        ])
+        .assert()
+        .failure();
+}
+
+#[test]
+fn update_batches_multiple_ids() {
+    let (_dir, db) = temp_db();
+
+    let mut ids = Vec::new();
+    for title in ["First", "Second"] {
+        let add = jade()
+            .args(["--db", &db, "--json", "tasks", "add", title])
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        let add_json: serde_json::Value = serde_json::from_slice(&add).expect("add json");
+        ids.push(add_json["id"].as_str().expect("id").to_owned());
+    }
+
+    let batch = jade()
+        .args([
+            "--db", &db, "--json", "tasks", "update", "--id", &ids[0], "--id", &ids[1], "--status",
+            "active", "--tag", "batch",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let batch_json: serde_json::Value = serde_json::from_slice(&batch).expect("batch json");
+    let arr = batch_json.as_array().expect("batch array");
+    assert_eq!(arr.len(), 2);
+    for task in arr {
+        assert_eq!(task["status"], "active");
+        assert_eq!(task["tags"][0]["name"], "batch");
+    }
+
+    // Comma-separated ids work too.
+    jade()
+        .args([
+            "--db",
+            &db,
+            "tasks",
+            "update",
+            "--id",
+            &format!("{},{}", ids[0], ids[1]),
+            "--status",
+            "complete",
+        ])
+        .assert()
+        .success();
+
+    jade()
+        .args(["--db", &db, "tasks", "list"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("complete"));
+
+    // Missing id aborts the whole batch before any task is mutated.
+    let before = jade()
+        .args(["--db", &db, "--json", "tasks", "list"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    jade()
+        .args([
+            "--db",
+            &db,
+            "tasks",
+            "update",
+            "--id",
+            &ids[0],
+            "--id",
+            "00000000-0000-0000-0000-000000000000",
+            "--title",
+            "Should not apply",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("task not found"));
+    let after = jade()
+        .args(["--db", &db, "--json", "tasks", "list"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(before, after);
+}
+
+#[test]
+fn help_topic_update_tags() {
+    jade()
+        .args(["tasks", "update", "tags", "help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("--clear-tags"));
+}
+
+#[test]
 fn wiki_roots_list_search() {
     let wiki_dir = TempDir::new().expect("wiki dir");
     let note = wiki_dir.path().join("hello.md");

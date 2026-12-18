@@ -57,9 +57,9 @@ pub struct AddArgs {
 
 #[derive(Debug, Args)]
 pub struct UpdateArgs {
-    /// Task id (UUID)
-    #[arg(long)]
-    pub id: Uuid,
+    /// Task id (UUID). Repeat or comma-separate to update multiple tasks
+    #[arg(long, required = true, value_delimiter = ',')]
+    pub id: Vec<Uuid>,
 
     /// New title
     #[arg(long)]
@@ -76,6 +76,14 @@ pub struct UpdateArgs {
     /// New due: tomorrow, next-monday, RFC3339, YYYY-MM-DDTHH:MM, or YYYY-MM-DD
     #[arg(long)]
     pub due: Option<String>,
+
+    /// Tag name (repeatable; replaces all existing tags)
+    #[arg(long = "tag", short = 't')]
+    pub tags: Vec<String>,
+
+    /// Remove all tags from the task
+    #[arg(long, conflicts_with = "tags")]
+    pub clear_tags: bool,
 
     /// 5-field POSIX cron schedule, or `none` to clear
     #[arg(long = "repeat")]

@@ -50,7 +50,7 @@ See also [references/cli-cheatsheet.md](../../references/cli-cheatsheet.md).
 | --- | --- |
 | List | `jade tasks list --json` |
 | Add | `jade tasks add "<title>" [--due …] [-t tag] [--repeat cron] [--json]` |
-| Update | `jade tasks update --id <uuid> [--title\|--status\|--due\|--description\|-d …] [--json]` |
+| Update | `jade tasks update --id <uuid>[,…] [--title\|--status\|--due\|--description\|--tag\|--clear-tags\|--repeat …] [--json]` |
 | Soft-delete | `jade tasks delete --id <uuid> [--json]` |
 | Event history | `jade tasks history [--id <uuid>] [--limit n] [--json]` |
 
@@ -58,6 +58,7 @@ Notes:
 
 - New tasks always start as **`inactive`**.
 - Status values: `inactive` | `active` | `complete` (see `jade tasks update status help`).
+- Tags: `--tag <name>` replaces the full tag set; `--clear-tags` removes all tags. Batch `--id` accepts repeated or comma-separated UUIDs.
 - Delete is a **tombstone** (`deleted_at`); the row remains for sync.
 
 ### Peer sync (tasks only)
