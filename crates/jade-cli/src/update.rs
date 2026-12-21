@@ -12,8 +12,6 @@ use jade_core::{
 };
 use serde::Serialize;
 
-use crate::output::print_json;
-
 const INSTALL_SCRIPT_URL: &str =
     "https://raw.githubusercontent.com/JoelYoung01/Jade/main/scripts/install-cli.sh";
 
@@ -28,6 +26,21 @@ struct UpdateStatus {
     message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     download_url: Option<String>,
+}
+
+fn emit_json<T: Serialize>(value: &T) -> anyhow::Result<()> {
+    println!("{}", serde_json::to_string(value)?);
+    Ok(())
+}
+
+/// Child process stdout destination: in JSON mode redirect it to stderr so
+/// stdout stays a single valid JSON document.
+fn child_stdout(json: bool) -> Stdio {
+    if json {
+        Stdio::from(std::io::stderr())
+    } else {
+        Stdio::inherit()
+    }
 }
 
 pub fn run(check_only: bool, yes: bool, json: bool) -> anyhow::Result<()> {
@@ -60,11 +73,6 @@ pub fn run(check_only: bool, yes: bool, json: bool) -> anyhow::Result<()> {
         download_url: download_url.clone(),
     };
 
-    if json && (check_only || !update_available) {
-        print_json(&status)?;
-        return Ok(());
-    }
-
     if !json {
         println!("install: {}", ctx.kind.as_str());
         if let Some(pkg) = &ctx.package_name {
@@ -79,30 +87,73 @@ pub fn run(check_only: bool, yes: bool, json: bool) -> anyhow::Result<()> {
 
     if check_only {
         if json {
-            print_json(&status)?;
+            emit_json(&status)?;
+        }
+        return Ok(());
+    }
+
+    if !update_available && !matches!(ctx.kind, InstallKind::Unknown) {
+        if json {
+            emit_json(&status)?;
         }
         return Ok(());
     }
 
     if !update_available {
-        if json {
-            print_json(&status)?;
-        }
         // Unknown installs: still offer to adopt the CLI install script.
-        if matches!(ctx.kind, InstallKind::Unknown) {
-            return offer_install_script(yes, json, latest.as_deref());
+        if json {
+            match offer_install_script(yes, true, latest.as_deref()) {
+                Ok(action) => {
+                    emit_json(&serde_json::json!({
+                        "status": status,
+                        "installed": action != "skipped",
+                        "action": action,
+                    }))?;
+                }
+                Err(err) => {
+                    emit_json(&serde_json::json!({
+                        "error": format!("{err:#}"),
+                    }))?;
+                    return Err(err);
+                }
+            }
+        } else {
+            offer_install_script(yes, false, latest.as_deref())?;
         }
         return Ok(());
     }
 
     if json {
-        print_json(&serde_json::json!({
-            "status": status,
-            "installing": true,
-        }))?;
+        match apply_update(
+            &ctx.kind,
+            latest.as_deref(),
+            download_url.as_deref(),
+            yes,
+            true,
+        ) {
+            Ok(action) => {
+                emit_json(&serde_json::json!({
+                    "status": status,
+                    "installed": action != "skipped",
+                    "action": action,
+                }))?;
+            }
+            Err(err) => {
+                emit_json(&serde_json::json!({
+                    "error": format!("{err:#}"),
+                }))?;
+                return Err(err);
+            }
+        }
+    } else {
+        apply_update(
+            &ctx.kind,
+            latest.as_deref(),
+            download_url.as_deref(),
+            yes,
+            false,
+        )?;
     }
-
-    apply_update(&ctx.kind, latest.as_deref(), download_url.as_deref(), yes)?;
     Ok(())
 }
 
@@ -176,23 +227,30 @@ fn apply_update(
     latest: Option<&str>,
     download_url: Option<&str>,
     yes: bool,
-) -> anyhow::Result<()> {
+    json: bool,
+) -> anyhow::Result<&'static str> {
     match kind {
-        InstallKind::Aur => apply_aur(yes),
+        InstallKind::Aur => {
+            apply_aur(yes, json)?;
+            Ok("updated")
+        }
         InstallKind::Deb => {
             let version = latest.context("missing latest version")?;
             let url = download_url.context("missing deb url")?;
-            apply_deb(version, url, yes)
+            apply_deb(version, url, yes, json)?;
+            Ok("updated")
         }
         InstallKind::CliScript => {
             let version = latest.context("missing latest version")?;
             let url = download_url.context("missing deb url")?;
-            apply_cli_script(version, url, yes)
+            apply_cli_script(version, url, yes, json)?;
+            Ok("updated")
         }
         InstallKind::AppImage => {
             let version = latest.context("missing latest version")?;
             let url = download_url.context("missing AppImage url")?;
-            apply_appimage(version, url, yes)
+            apply_appimage(version, url, yes, json)?;
+            Ok("downloaded")
         }
         InstallKind::Windows => {
             bail!(
@@ -202,7 +260,7 @@ fn apply_update(
                 download_url.unwrap_or(GITHUB_RELEASES_URL)
             );
         }
-        InstallKind::Unknown => offer_install_script(yes, false, latest),
+        InstallKind::Unknown => offer_install_script(yes, json, latest),
     }
 }
 
@@ -227,7 +285,11 @@ fn atty_stdin() -> bool {
     std::io::stdin().is_terminal()
 }
 
-fn offer_install_script(yes: bool, json: bool, latest: Option<&str>) -> anyhow::Result<()> {
+fn offer_install_script(
+    yes: bool,
+    json: bool,
+    latest: Option<&str>,
+) -> anyhow::Result<&'static str> {
     let version = latest.unwrap_or("latest");
     if !json {
         eprintln!(
@@ -241,21 +303,16 @@ fn offer_install_script(yes: bool, json: bool, latest: Option<&str>) -> anyhow::
         }
     }
     if !confirm("Run the install script now?", yes)? {
-        if json {
-            print_json(&serde_json::json!({
-                "action": "skipped",
-                "hint": INSTALL_SCRIPT_URL,
-            }))?;
-        } else {
+        if !json {
             eprintln!("Skipped. You can run the script later, or keep using this binary.");
         }
-        return Ok(());
+        return Ok("skipped");
     }
-    run_install_script(latest, true)?;
-    Ok(())
+    run_install_script(latest, true, json)?;
+    Ok("updated")
 }
 
-fn run_install_script(version: Option<&str>, yes: bool) -> anyhow::Result<()> {
+fn run_install_script(version: Option<&str>, yes: bool, json: bool) -> anyhow::Result<()> {
     if !command_exists("curl") {
         bail!("curl is required to fetch the install script");
     }
@@ -292,14 +349,18 @@ fn run_install_script(version: Option<&str>, yes: bool) -> anyhow::Result<()> {
     let status = Command::new("bash")
         .args(["-lc", &pipe])
         .stdin(Stdio::inherit())
-        .stdout(Stdio::inherit())
+        .stdout(child_stdout(json))
         .stderr(Stdio::inherit())
         .status()
         .context("failed to run install script")?;
     if !status.success() {
         bail!("install script exited with {status}");
     }
-    println!("Install script finished. Try: jade -v && jade update --check");
+    if json {
+        eprintln!("Install script finished. Try: jade -v && jade update --check");
+    } else {
+        println!("Install script finished. Try: jade -v && jade update --check");
+    }
     Ok(())
 }
 
@@ -315,7 +376,7 @@ fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-fn apply_aur(yes: bool) -> anyhow::Result<()> {
+fn apply_aur(yes: bool, json: bool) -> anyhow::Result<()> {
     if !command_exists("yay") {
         bail!("yay is not installed. Install updates with:\n  yay -S --needed {AUR_PACKAGE_NAME}");
     }
@@ -325,17 +386,21 @@ fn apply_aur(yes: bool) -> anyhow::Result<()> {
         cmd.arg("--noconfirm");
     }
     cmd.stdin(Stdio::inherit())
-        .stdout(Stdio::inherit())
+        .stdout(child_stdout(json))
         .stderr(Stdio::inherit());
     let status = cmd.status().context("failed to run yay")?;
     if !status.success() {
         bail!("yay exited with {status}");
     }
-    println!("AUR package update finished.");
+    if json {
+        eprintln!("AUR package update finished.");
+    } else {
+        println!("AUR package update finished.");
+    }
     Ok(())
 }
 
-fn apply_deb(version: &str, url: &str, yes: bool) -> anyhow::Result<()> {
+fn apply_deb(version: &str, url: &str, yes: bool, json: bool) -> anyhow::Result<()> {
     if !confirm(&format!("Download and install via dpkg?\n  {url}"), yes)? {
         bail!("aborted");
     }
@@ -348,18 +413,22 @@ fn apply_deb(version: &str, url: &str, yes: bool) -> anyhow::Result<()> {
     let status = Command::new("sudo")
         .args(["dpkg", "-i", &path.to_string_lossy()])
         .stdin(Stdio::inherit())
-        .stdout(Stdio::inherit())
+        .stdout(child_stdout(json))
         .stderr(Stdio::inherit())
         .status()
         .context("failed to run sudo dpkg")?;
     if !status.success() {
         bail!("dpkg exited with {status}");
     }
-    println!("Debian package update finished.");
+    if json {
+        eprintln!("Debian package update finished.");
+    } else {
+        println!("Debian package update finished.");
+    }
     Ok(())
 }
 
-fn apply_cli_script(version: &str, url: &str, yes: bool) -> anyhow::Result<()> {
+fn apply_cli_script(version: &str, url: &str, yes: bool, json: bool) -> anyhow::Result<()> {
     let exe = std::env::current_exe().context("current_exe")?;
     let dest = std::fs::canonicalize(&exe).unwrap_or(exe);
     let prefix = prefix_from_jade_exe(&dest).unwrap_or_else(|| {
@@ -390,23 +459,29 @@ fn apply_cli_script(version: &str, url: &str, yes: bool) -> anyhow::Result<()> {
         .unwrap_or_else(|| PathBuf::from("jade-cli-extract"));
     let _ = std::fs::remove_dir_all(&extract_root);
     std::fs::create_dir_all(&extract_root)?;
-    extract_deb(&deb, &extract_root)?;
+    extract_deb(&deb, &extract_root, json)?;
     let new_bin = extract_root.join("usr/bin/jade");
     if !new_bin.is_file() {
         bail!("jade binary missing from extracted .deb");
     }
 
-    install_binary(&new_bin, &dest)?;
-    write_marker_best_effort(&prefix, version)?;
+    install_binary(&new_bin, &dest, json)?;
+    write_marker_best_effort(&prefix, version, json)?;
     let _ = std::fs::remove_dir_all(&extract_root);
-    println!("CLI script install updated to {version}.\nTry: jade -v && jade update --check");
+    if json {
+        eprintln!("CLI script install updated to {version}.\nTry: jade -v && jade update --check");
+    } else {
+        println!("CLI script install updated to {version}.\nTry: jade -v && jade update --check");
+    }
     Ok(())
 }
 
-fn extract_deb(deb: &Path, dest_dir: &Path) -> anyhow::Result<()> {
+fn extract_deb(deb: &Path, dest_dir: &Path, json: bool) -> anyhow::Result<()> {
     if command_exists("dpkg-deb") {
         let status = Command::new("dpkg-deb")
             .args(["-x", &deb.to_string_lossy(), &dest_dir.to_string_lossy()])
+            .stdout(child_stdout(json))
+            .stderr(Stdio::inherit())
             .status()
             .context("dpkg-deb")?;
         if status.success() {
@@ -423,6 +498,8 @@ fn extract_deb(deb: &Path, dest_dir: &Path) -> anyhow::Result<()> {
     let status = Command::new("ar")
         .current_dir(&work)
         .args(["x", &deb.to_string_lossy()])
+        .stdout(child_stdout(json))
+        .stderr(Stdio::inherit())
         .status()
         .context("ar x")?;
     if !status.success() {
@@ -444,6 +521,8 @@ fn extract_deb(deb: &Path, dest_dir: &Path) -> anyhow::Result<()> {
             "-C",
             &dest_dir.to_string_lossy(),
         ])
+        .stdout(child_stdout(json))
+        .stderr(Stdio::inherit())
         .status()
         .context("tar")?;
     if !status.success() {
@@ -453,7 +532,7 @@ fn extract_deb(deb: &Path, dest_dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn install_binary(src: &Path, dest: &Path) -> anyhow::Result<()> {
+fn install_binary(src: &Path, dest: &Path, json: bool) -> anyhow::Result<()> {
     let parent = dest.parent().context("dest has no parent")?;
     let staging = parent.join(format!(".jade-update-{}", std::process::id()));
     if parent
@@ -489,7 +568,7 @@ fn install_binary(src: &Path, dest: &Path) -> anyhow::Result<()> {
             &dest.to_string_lossy(),
         ])
         .stdin(Stdio::inherit())
-        .stdout(Stdio::inherit())
+        .stdout(child_stdout(json))
         .stderr(Stdio::inherit())
         .status()
         .context("sudo install")?;
@@ -499,7 +578,7 @@ fn install_binary(src: &Path, dest: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn write_marker_best_effort(prefix: &Path, version: &str) -> anyhow::Result<()> {
+fn write_marker_best_effort(prefix: &Path, version: &str, json: bool) -> anyhow::Result<()> {
     match write_cli_script_marker(prefix, version) {
         Ok(()) => Ok(()),
         Err(_) => {
@@ -514,6 +593,8 @@ fn write_marker_best_effort(prefix: &Path, version: &str) -> anyhow::Result<()> 
             let marker_dir = marker_path.parent().context("marker parent")?;
             let status = Command::new("sudo")
                 .args(["mkdir", "-p", &marker_dir.to_string_lossy()])
+                .stdout(child_stdout(json))
+                .stderr(Stdio::inherit())
                 .status()?;
             if !status.success() {
                 bail!("sudo mkdir failed");
@@ -545,7 +626,7 @@ fn write_marker_best_effort(prefix: &Path, version: &str) -> anyhow::Result<()> 
     }
 }
 
-fn apply_appimage(version: &str, url: &str, yes: bool) -> anyhow::Result<()> {
+fn apply_appimage(version: &str, url: &str, yes: bool, json: bool) -> anyhow::Result<()> {
     let Some(current) = std::env::var_os("APPIMAGE") else {
         bail!(
             "AppImage detected but $APPIMAGE is unset. Download manually:\n  {url}\n\
@@ -572,9 +653,14 @@ fn apply_appimage(version: &str, url: &str, yes: bool) -> anyhow::Result<()> {
         perms.set_mode(0o755);
         std::fs::set_permissions(&dest, perms)?;
     }
-    println!(
+    let message = format!(
         "Downloaded new AppImage to {}.\nQuit the running app and launch that file to finish updating.",
         dest.display()
     );
+    if json {
+        eprintln!("{message}");
+    } else {
+        println!("{message}");
+    }
     Ok(())
 }

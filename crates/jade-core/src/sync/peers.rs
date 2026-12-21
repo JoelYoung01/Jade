@@ -138,6 +138,18 @@ pub fn get_peer(db: &Db, peer_device_id: Uuid) -> Result<Option<SyncPeer>> {
     })
 }
 
+pub fn remove_peer(db: &Db, peer_device_id: Uuid) -> Result<()> {
+    let conn = db.connection();
+    let deleted = conn.execute(
+        "DELETE FROM sync_peers WHERE peer_device_id = ?1",
+        params![peer_device_id.to_string()],
+    )?;
+    if deleted == 0 {
+        return Err(Error::Message(format!("peer not found: {peer_device_id}")));
+    }
+    Ok(())
+}
+
 pub fn set_peer_cursor(db: &Db, peer_device_id: Uuid, last_pulled_seq: i64) -> Result<()> {
     let now = Utc::now();
     let conn = db.connection();
@@ -197,5 +209,30 @@ fn parse_opt_dt(raw: Option<String>) -> Result<Option<DateTime<Utc>>> {
     match raw {
         None => Ok(None),
         Some(s) => Ok(Some(parse_dt(&s)?)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::open_memory;
+
+    #[test]
+    fn remove_peer_deletes_and_reports_missing() {
+        let db = open_memory().unwrap();
+        let id = Uuid::new_v4();
+        upsert_peer(
+            &db,
+            UpsertPeerInput {
+                peer_device_id: id,
+                base_url: "http://127.0.0.1:7421".into(),
+                token: "tok".into(),
+            },
+        )
+        .unwrap();
+        remove_peer(&db, id).unwrap();
+        assert!(list_peers(&db).unwrap().is_empty());
+        let err = remove_peer(&db, id).unwrap_err();
+        assert!(err.to_string().contains(&format!("peer not found: {id}")));
     }
 }

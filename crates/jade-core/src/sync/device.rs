@@ -36,6 +36,23 @@ pub fn ensure_device(db: &Db, display_name: Option<&str>) -> Result<SyncDevice> 
     })
 }
 
+/// Ensure a device row exists, set its display name, and return the updated device.
+pub fn set_device_name(db: &Db, display_name: &str) -> Result<SyncDevice> {
+    let existing = ensure_device(db, None)?;
+    let name = display_name.trim().to_owned();
+    {
+        let conn = db.connection();
+        conn.execute(
+            "UPDATE sync_device SET display_name = ?1 WHERE id = 1",
+            params![name],
+        )?;
+    }
+    Ok(SyncDevice {
+        display_name: name,
+        ..existing
+    })
+}
+
 pub fn get_device(db: &Db) -> Result<Option<SyncDevice>> {
     let conn = db.connection();
     let row: Option<(String, String, String)> = conn
@@ -81,4 +98,24 @@ pub fn local_origin_in_tx(tx: &rusqlite::Transaction<'_>) -> Result<String> {
         params![device_id.to_string(), now],
     )?;
     Ok(device_id.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::open_memory;
+
+    #[test]
+    fn set_device_name_updates_existing_row() {
+        let db = open_memory().unwrap();
+        let original = ensure_device(&db, Some("first")).unwrap();
+        let renamed = set_device_name(&db, "  Renamed  ").unwrap();
+        assert_eq!(renamed.display_name, "Renamed");
+        assert_eq!(renamed.device_id, original.device_id);
+        assert_eq!(get_device(&db).unwrap().unwrap().display_name, "Renamed");
+
+        // ensure_device still leaves an existing name intact.
+        let kept = ensure_device(&db, Some("ignored")).unwrap();
+        assert_eq!(kept.display_name, "Renamed");
+    }
 }

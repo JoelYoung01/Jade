@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -9,12 +10,20 @@ use jade_core::{
 use tokio::sync::oneshot;
 
 use crate::db::open_cli_db;
-use crate::tasks::Globals;
+use crate::output::Globals;
+use crate::sync::resolve_token;
 
-pub fn run(globals: &Globals, bind: Option<&str>, token: Option<&str>) -> anyhow::Result<()> {
+pub fn run(
+    globals: &Globals,
+    bind: Option<&str>,
+    token: Option<&str>,
+    token_env: Option<&str>,
+    token_stdin: bool,
+) -> anyhow::Result<()> {
+    let provided_token = resolve_token(token, token_env, token_stdin)?;
     let db_path = resolve_db_path(globals.db.clone())?;
     let db = open_cli_db(Some(db_path.clone()))?;
-    let _ = ensure_device(&db, None)?;
+    let device = ensure_device(&db, None)?;
 
     let settings = get_settings(&db)?;
     let bind_str = bind.map(str::to_owned).unwrap_or_else(|| {
@@ -24,13 +33,17 @@ pub fn run(globals: &Globals, bind: Option<&str>, token: Option<&str>) -> anyhow
             settings.peer_sync.bind.clone()
         }
     });
-    let token = match token {
-        Some(t) if !t.is_empty() => t.to_owned(),
-        _ if !settings.peer_sync.token.is_empty() => settings.peer_sync.token.clone(),
-        _ => {
+    let addr: SocketAddr = bind_str
+        .parse()
+        .map_err(|e| anyhow::anyhow!("invalid --bind {bind_str}: {e}"))?;
+
+    let (token, token_generated) = match provided_token {
+        Some(t) => (t, false),
+        None if !settings.peer_sync.token.is_empty() => (settings.peer_sync.token.clone(), false),
+        None => {
             let t = generate_token();
             eprintln!("generated token (save for pairing): {t}");
-            t
+            (t, true)
         }
     };
 
@@ -44,16 +57,23 @@ pub fn run(globals: &Globals, bind: Option<&str>, token: Option<&str>) -> anyhow
     )?;
     drop(db);
 
-    let addr: SocketAddr = bind_str
-        .parse()
-        .map_err(|e| anyhow::anyhow!("invalid --bind {bind_str}: {e}"))?;
-
     eprintln!("jade sync serve on http://{addr}");
     eprintln!("token={token}");
     eprintln!(
         "pair from another peer: jade sync pair http://<this-host>:{} --token {token}",
         addr.port()
     );
+
+    if globals.is_json_like(None) {
+        let readiness = serde_json::json!({
+            "event": "listening",
+            "url": format!("http://{addr}"),
+            "device_id": device.device_id.to_string(),
+            "token_generated": token_generated,
+        });
+        println!("{}", serde_json::to_string(&readiness)?);
+        let _ = std::io::stdout().flush();
+    }
 
     let config = SyncServerConfig {
         bind: addr,

@@ -37,9 +37,9 @@ pub use settings::{
     set_syncthing_settings,
 };
 pub use sync::{
-    apply_remote_task_events, ensure_device, generate_token, list_peers, pair_peer, serve_sync,
-    sync_all_peers, ApplyStats, HelloResponse, SyncDevice, SyncPeer, SyncReport, SyncServerConfig,
-    DEFAULT_SYNC_BIND, DEFAULT_SYNC_PORT, PROTOCOL_VERSION,
+    apply_remote_task_events, ensure_device, generate_token, list_peers, pair_peer, remove_peer,
+    serve_sync, set_device_name, sync_all_peers, ApplyStats, HelloResponse, SyncDevice, SyncPeer,
+    SyncReport, SyncServerConfig, DEFAULT_SYNC_BIND, DEFAULT_SYNC_PORT, PROTOCOL_VERSION,
 };
 pub use tags::{count_tasks_with_tag, delete_tag, ensure_tag, list_tags};
 pub use tasks::{
@@ -51,12 +51,13 @@ pub use time_helpers::{
     push_to_today, push_to_tomorrow,
 };
 pub use wiki::{
-    add_wiki_root, create_wiki_page, detect_stfolder_marker, get_wiki_page, get_wiki_root,
-    latest_wiki_event_seq, list_backlinks, list_folders, list_wiki_events_since, list_wiki_pages,
-    list_wiki_roots, read_wiki_page, reindex_all, reindex_root, remove_wiki_root,
-    repair_wiki_front_matter, search_wiki_pages, status_for_path, write_wiki_page,
-    AddWikiRootInput, CreateWikiPageInput, FrontMatter, FrontMatterIssue, ReindexStats,
-    SyncthingClientConfig, SyncthingFolder, SyncthingStatus, WikiBacklink, WikiEntityType,
-    WikiEvent, WikiEventType, WikiFrontMatterIssueKind, WikiIndexIssue, WikiMatchKind, WikiPage,
-    WikiPageContent, WikiRoot, WikiSearchHit, WikiSearchSnippet, WriteWikiPageInput,
+    add_wiki_root, add_wiki_root_with_stats, create_wiki_page, detect_stfolder_marker,
+    get_wiki_page, get_wiki_root, latest_wiki_event_seq, list_backlinks, list_folders,
+    list_wiki_events_since, list_wiki_pages, list_wiki_roots, read_wiki_page, reindex_all,
+    reindex_root, remove_wiki_root, repair_wiki_front_matter, search_wiki_pages, status_for_path,
+    write_wiki_page, AddWikiRootInput, CreateWikiPageInput, FrontMatter, FrontMatterIssue,
+    ReindexStats, SyncthingClientConfig, SyncthingFolder, SyncthingStatus, WikiBacklink,
+    WikiEntityType, WikiEvent, WikiEventType, WikiFrontMatterIssueKind, WikiIndexIssue,
+    WikiMatchKind, WikiPage, WikiPageContent, WikiRoot, WikiSearchHit, WikiSearchSnippet,
+    WriteWikiPageInput,
 };

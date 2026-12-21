@@ -390,8 +390,10 @@ fn resolve_update_fields(current: &Task, input: &UpdateTaskInput) -> Result<Reso
 
     let due_at = match input.due {
         None => current.due_at,
+        Some(DueUpdate::Today) => push_to_today(current.due_at),
         Some(DueUpdate::Tomorrow) => push_to_tomorrow(current.due_at),
         Some(DueUpdate::NextMonday) => next_monday(current.due_at),
+        Some(DueUpdate::FirstMondayNextMonth) => first_monday_next_month(current.due_at),
         Some(DueUpdate::At(dt)) => dt,
     };
 

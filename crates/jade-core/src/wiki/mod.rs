@@ -361,6 +361,13 @@ pub fn get_wiki_root(db: &Db, id: Uuid) -> Result<WikiRoot> {
 }
 
 pub fn add_wiki_root(db: &Db, input: AddWikiRootInput) -> Result<WikiRoot> {
+    add_wiki_root_with_stats(db, input).map(|(root, _)| root)
+}
+
+pub fn add_wiki_root_with_stats(
+    db: &Db,
+    input: AddWikiRootInput,
+) -> Result<(WikiRoot, ReindexStats)> {
     let path = normalize_root_path(&input.path)?;
     if !path.is_dir() {
         return Err(Error::Message(format!(
@@ -443,8 +450,8 @@ pub fn add_wiki_root(db: &Db, input: AddWikiRootInput) -> Result<WikiRoot> {
     };
 
     let root = get_wiki_root(db, root_id)?;
-    let _ = reindex_root(db, root_id)?;
-    Ok(get_wiki_root(db, root.id).unwrap_or(root))
+    let stats = reindex_root(db, root_id)?;
+    Ok((get_wiki_root(db, root.id).unwrap_or(root), stats))
 }
 
 pub fn remove_wiki_root(db: &Db, id: Uuid) -> Result<()> {
@@ -1933,6 +1940,28 @@ mod tests {
             .issues
             .iter()
             .any(|issue| issue.rel_path == "wigolo.md"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn add_root_with_stats_returns_index_counts() {
+        let dir = std::env::temp_dir().join(format!("jade-wiki-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("one.md"), "# One\n").unwrap();
+
+        let db = open_memory().unwrap();
+        let (root, stats) = add_wiki_root_with_stats(
+            &db,
+            AddWikiRootInput {
+                path: dir.to_string_lossy().into_owned(),
+                label: Some("Stats".into()),
+            },
+        )
+        .unwrap();
+        assert_eq!(root.label, "Stats");
+        assert_eq!(stats.scanned, 1);
+        assert_eq!(stats.upserted, 1);
 
         let _ = fs::remove_dir_all(&dir);
     }

@@ -148,6 +148,8 @@ fn list_format_plain_csv_json() {
         .args(["--db", &db, "tasks", "list", "--format", "json"])
         .assert()
         .success()
+        .stdout(predicate::str::contains("\"title\":\"Format me\""))
+        .stdout(predicate::str::contains("\"tags\":[\"errands\"]"))
         .get_output()
         .stdout
         .clone();
@@ -155,13 +157,34 @@ fn list_format_plain_csv_json() {
     let arr = tasks.as_array().expect("array");
     assert_eq!(arr.len(), 1);
     assert_eq!(arr[0]["title"], "Format me");
+    assert_eq!(arr[0]["tags"], serde_json::json!(["errands"]));
 
-    // Global --json still works as a shorthand for list JSON output.
+    // Global --json still works as a shorthand for list JSON output (compact).
     jade()
         .args(["--db", &db, "--json", "tasks", "list"])
         .assert()
         .success()
+        .stdout(predicate::str::contains("\"title\":\"Format me\""))
+        .stdout(predicate::str::contains("\"tags\":[\"errands\"]"));
+
+    // --pretty indents JSON.
+    jade()
+        .args(["--db", &db, "--json", "--pretty", "tasks", "list"])
+        .assert()
+        .success()
         .stdout(predicate::str::contains("\"title\": \"Format me\""));
+
+    // --view full emits nested tag objects.
+    let full = jade()
+        .args(["--db", &db, "--json", "--view", "full", "tasks", "list"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let full_json: serde_json::Value = serde_json::from_slice(&full).expect("list full json");
+    assert_eq!(full_json[0]["tags"][0]["name"], "errands");
+    assert!(full_json[0]["tags"][0]["id"].is_string());
 }
 
 #[test]
@@ -264,7 +287,24 @@ fn update_tags_replaces_and_clears() {
         .stdout
         .clone();
     let updated_json: serde_json::Value = serde_json::from_slice(&updated).expect("update json");
-    let tags: Vec<_> = updated_json["tags"]
+    assert_eq!(
+        updated_json["tags"],
+        serde_json::json!(["errands", "urgent"])
+    );
+
+    let updated_full = jade()
+        .args([
+            "--db", &db, "--json", "--view", "full", "tasks", "update", "--id", id, "--tag",
+            "errands", "--tag", "urgent",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let updated_full_json: serde_json::Value =
+        serde_json::from_slice(&updated_full).expect("update full json");
+    let tags: Vec<_> = updated_full_json["tags"]
         .as_array()
         .expect("tags array")
         .iter()
@@ -339,7 +379,7 @@ fn update_batches_multiple_ids() {
     assert_eq!(arr.len(), 2);
     for task in arr {
         assert_eq!(task["status"], "active");
-        assert_eq!(task["tags"][0]["name"], "batch");
+        assert_eq!(task["tags"][0], "batch");
     }
 
     // Comma-separated ids work too.

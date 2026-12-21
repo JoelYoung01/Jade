@@ -1,14 +1,21 @@
 //! Parse CLI due-date strings into absolute UTC datetimes or reschedule presets.
 
 use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
-use jade_core::{next_hour_rounded, next_monday, push_to_tomorrow, DueUpdate};
+use jade_core::{
+    end_of_day_today, first_monday_next_month, next_hour_rounded, next_monday, push_to_tomorrow,
+    DueUpdate, EndOfDay,
+};
 
-/// Parse a due value for `tasks add` (always produces an absolute datetime).
-pub fn parse_due_for_create(value: &str) -> anyhow::Result<DateTime<Utc>> {
+/// Parse a due value for `tasks add`, using `eod` for `"today"`.
+pub fn parse_due_for_create_with_eod(value: &str, eod: EndOfDay) -> anyhow::Result<DateTime<Utc>> {
     let trimmed = value.trim();
     match trimmed.to_ascii_lowercase().as_str() {
+        "today" => Ok(end_of_day_today(eod)),
         "tomorrow" => Ok(push_to_tomorrow(next_hour_rounded(Utc::now()))),
         "next-monday" | "next_monday" => Ok(next_monday(next_hour_rounded(Utc::now()))),
+        "first-monday-next-month" | "first_monday_next_month" => {
+            Ok(first_monday_next_month(next_hour_rounded(Utc::now())))
+        }
         _ => parse_absolute_datetime(trimmed),
     }
 }
@@ -17,8 +24,12 @@ pub fn parse_due_for_create(value: &str) -> anyhow::Result<DateTime<Utc>> {
 pub fn parse_due_for_update(value: &str) -> anyhow::Result<DueUpdate> {
     let trimmed = value.trim();
     match trimmed.to_ascii_lowercase().as_str() {
+        "today" => Ok(DueUpdate::Today),
         "tomorrow" => Ok(DueUpdate::Tomorrow),
         "next-monday" | "next_monday" => Ok(DueUpdate::NextMonday),
+        "first-monday-next-month" | "first_monday_next_month" => {
+            Ok(DueUpdate::FirstMondayNextMonth)
+        }
         _ => Ok(DueUpdate::At(parse_absolute_datetime(trimmed)?)),
     }
 }
@@ -46,8 +57,8 @@ fn parse_absolute_datetime(value: &str) -> anyhow::Result<DateTime<Utc>> {
     }
 
     Err(anyhow::anyhow!(
-        "invalid due date '{value}'. Use tomorrow, next-monday, RFC3339, \
-         YYYY-MM-DDTHH:MM, or YYYY-MM-DD"
+        "invalid due date '{value}'. Use today, tomorrow, next-monday, \
+         first-monday-next-month, RFC3339, YYYY-MM-DDTHH:MM, or YYYY-MM-DD"
     ))
 }
 

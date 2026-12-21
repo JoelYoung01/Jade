@@ -245,8 +245,10 @@ pub enum RescheduleMode {
 /// How to change `due_at` in a partial task update.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DueUpdate {
+    Today,
     Tomorrow,
     NextMonday,
+    FirstMondayNextMonth,
     At(DateTime<Utc>),
 }
 
