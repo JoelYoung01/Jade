@@ -225,6 +225,7 @@ export function TaskCard({
   });
   const [customOpen, setCustomOpen] = React.useState(false);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
+  const [idCopied, setIdCopied] = React.useState(false);
   const [menuTargets, setMenuTargets] = React.useState<Task[]>([task]);
   const [customDue, setCustomDue] = React.useState(() =>
     toDatetimeLocalValue(new Date(task.due_at)),
@@ -233,7 +234,14 @@ export function TaskCard({
     () => new Date(task.due_at),
   );
   const confirmDeleteRef = React.useRef<HTMLButtonElement>(null);
+  const copyTimerRef = React.useRef<number | null>(null);
   const selectedCustomDue = parseDatetimeLocal(customDue);
+
+  React.useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const style: React.CSSProperties = {
     // DragOverlay carries the pointer preview; lane cards stay put as ghosts.
@@ -247,6 +255,26 @@ export function TaskCard({
   function confirmDelete(): void {
     onDelete(targetIds);
     setDeleteOpen(false);
+  }
+
+  async function copyTaskIds(): Promise<void> {
+    const text = menuTargets.map((t) => t.id).join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.left = "-9999px";
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand("copy");
+      document.body.removeChild(area);
+    }
+    setIdCopied(true);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => setIdCopied(false), 2000);
   }
 
   function saveCustomReschedule(): void {
@@ -285,7 +313,7 @@ export function TaskCard({
               style={style}
               aria-selected={selected}
               className={cn(
-                "cursor-grab rounded-md border border-transparent bg-card/70 px-3 py-2.5 transition-colors hover:border-border active:cursor-grabbing",
+                "relative cursor-grab rounded-md border border-transparent bg-card/70 px-3 py-2.5 transition-colors hover:border-border active:cursor-grabbing",
                 selected && "border-primary/50 bg-primary/10 ring-1 ring-primary/35",
                 dragging && "shadow-lg ring-1 ring-primary/40",
                 motion === "flash" && "jade-card-flash",
@@ -313,6 +341,14 @@ export function TaskCard({
                 listeners?.onPointerDown?.(event);
               }}
             >
+              {idCopied ? (
+                <span
+                  role="status"
+                  className="pointer-events-none absolute right-2 top-2 rounded bg-primary px-1.5 py-0.5 text-[10px] font-medium text-primary-foreground shadow-sm"
+                >
+                  {multi ? "IDs copied" : "ID copied"}
+                </span>
+              ) : null}
               <div className="flex items-start justify-between gap-2">
                 <h3 className="text-sm font-medium leading-snug text-foreground">{task.title}</h3>
                 {task.repeat_cron ? (
@@ -402,6 +438,9 @@ export function TaskCard({
           {!multi ? (
             <ContextMenuItem onSelect={() => onEdit(task)}>Edit…</ContextMenuItem>
           ) : null}
+          <ContextMenuItem onSelect={() => void copyTaskIds()}>
+            Copy {multi ? `IDs (${menuTargets.length})` : "ID"}
+          </ContextMenuItem>
           {moveTo ? (
             <ContextMenuItem onSelect={() => onUpdateStatus(targetIds, moveTo)}>
               Move to {STATUS_LABEL[moveTo]}
