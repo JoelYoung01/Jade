@@ -91,8 +91,9 @@ function Lane({
           isOver && "bg-primary/5",
         )}
         onPointerDown={(event) => {
-          const target = event.target as HTMLElement | null;
-          if (target?.closest("[data-flip-id]")) return;
+          // Card menus and dialogs bubble through React portals outside the lane.
+          const target = event.target as Element;
+          if (!event.currentTarget.contains(target) || target.closest("[data-flip-id]")) return;
           onClearSelection();
         }}
       >

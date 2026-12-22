@@ -509,7 +509,7 @@ export function TaskCard({
 
       <Dialog open={customOpen} onOpenChange={setCustomOpen}>
         <DialogContent
-          className="w-[min(92vw,22rem)] gap-3"
+          className="grid-cols-1 gap-3"
           onKeyDown={(event) => {
             if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
               event.preventDefault();

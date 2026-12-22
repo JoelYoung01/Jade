@@ -8,6 +8,7 @@ import {
   DayPicker,
   getDefaultClassNames,
   type DayButton,
+  type Root,
 } from "react-day-picker";
 
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -121,16 +122,7 @@ function Calendar({
         ...classNames,
       }}
       components={{
-        Root: ({ className: rootClassName, rootRef, ...rootProps }) => {
-          return (
-            <div
-              data-slot="calendar"
-              ref={rootRef}
-              className={cn(rootClassName)}
-              {...rootProps}
-            />
-          );
-        },
+        Root: CalendarRoot,
         Chevron: ({ className: chevronClassName, orientation, ...chevronProps }) => {
           if (orientation === "left") {
             return (
@@ -163,6 +155,11 @@ function Calendar({
       {...props}
     />
   );
+}
+
+// Keep the buttons mounted if the board refreshes between pointerdown and click.
+function CalendarRoot({ className, rootRef, ...props }: React.ComponentProps<typeof Root>) {
+  return <div data-slot="calendar" ref={rootRef} className={cn(className)} {...props} />;
 }
 
 function CalendarDayButton({
